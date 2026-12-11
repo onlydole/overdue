@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - `OVERDUE_SESSION_HTTPS_ONLY` setting (default `false`) to mark the session cookie `Secure` for HTTPS deployments.
 
 ### Changed
-- Updated locked Python dependencies, raised the PyJWT minimum to 2.15.1, and upgraded WebSockets to 17.3, HTMX to 1.9.12, and Alpine.js to 3.17.5. A targeted `@parcel/watcher` override removes vulnerable CSS toolchain dependencies.
+- Updated locked Python dependencies, raised the PyJWT minimum to 2.15.1, and upgraded WebSockets to 17.3, HTMX to 1.9.12, and Alpine.js to 3.17.6. A targeted `@parcel/watcher` override removes vulnerable CSS toolchain dependencies.
 - Updated the container to `python:3.14.9-slim` and locked runtime installs with uv. Removed unused compiler and pip tooling. Compose now rebuilds the image when `uv.lock` changes.
 - Added Python 3.14 and frontend CI checks, reproducible browser assets, and generated-asset checks that also catch untracked files. The npm gate explicitly rejects advisories at every severity.
 - Documentation update workflow triggers on all merged PRs instead of only those touching `docs/` or `src/` paths.
