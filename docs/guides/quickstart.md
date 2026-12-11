@@ -25,6 +25,8 @@ docker compose up --build
 
 That's it. The database is created, demo shelves and volumes are seeded, bot players are active, and the server is running. Open `http://localhost:8000`.
 
+Demo librarians (`archie`, `paige`, `dewey`) are seeded as well. Their password is printed at startup and can be pinned via the `OVERDUE_DEMO_PASSWORD` environment variable.
+
 ## 2. Register a librarian
 
 Visit `http://localhost:8000/register` in your browser, pick an avatar, and create your account. You now have a library card.

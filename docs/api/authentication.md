@@ -39,6 +39,12 @@ curl -X POST http://localhost:8000/api/librarians/register \
 - Password: at least 8 characters and must include an uppercase letter, a
   lowercase letter, a digit, and a special character (`@$!%*?&`)
 
+**Response (201):** the public librarian profile — `id`, `username`, `email`,
+`role`, `total_xp`, and `created_at`.
+
+**Errors:** `409` when the username or email is already registered (duplicates
+are matched case-insensitively), or `422` when the password policy is not met.
+
 ## Login
 
 Obtain a library card:
@@ -84,7 +90,8 @@ curl -X POST http://localhost:8000/api/librarians/refresh \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIs..."
 ```
 
-This returns a new library card with a fresh expiry.
+This returns a new library card with a fresh expiry. Refreshing a card whose
+librarian no longer exists returns `404`.
 
 ## Roles and permissions
 
