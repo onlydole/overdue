@@ -34,8 +34,9 @@ The database, demo data, and bot players are all set up automatically. Manage th
 
 ```bash
 docker compose exec overdue overdue bots simulate     # Shuffle the leaderboard
-docker compose exec overdue overdue stats summary     # Personal stats summary (log in first)
-docker compose exec overdue overdue seed seed --reset # Re-seed demo data
+docker compose exec overdue overdue auth login        # Sign in to the CLI
+docker compose exec overdue overdue stats summary     # Personal stats summary
+docker compose exec overdue overdue seed seed --reset # Re-seed demo data (wipes existing data)
 ```
 
 <details>
@@ -67,8 +68,8 @@ uvicorn src.main:app --reload
 
 | Endpoint | What It Does |
 |---|---|
-| `POST /api/librarians/register` | Get your library card |
-| `POST /api/librarians/login` | Flash your credentials |
+| `POST /api/librarians/register` | Create your librarian profile |
+| `POST /api/librarians/login` | Flash your credentials, get your library card |
 | `POST /api/volumes/` | Shelve new knowledge |
 | `POST /api/volumes/{id}/review` | Brush off the dust |
 | `GET /api/reading-room/health` | Check the library's mood |
