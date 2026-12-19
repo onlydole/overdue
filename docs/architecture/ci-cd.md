@@ -129,12 +129,14 @@ On `main`, the optional `claude-semantic-check` job reviews pages scoring 35 thr
 
 **Required repository configuration:**
 
-| Setting | Purpose |
-|---|---|
-| `ANTHROPIC_API_KEY` secret | Authenticates the gray-zone semantic check |
-| `contents: read` permission | Reads the repo |
-| `pull-requests: write` permission | Posts the sticky PR comment |
-| `id-token: write` permission | Authenticates the semantic check on `main` |
+The workflow sets `permissions: {}` at the top level, so each job requests only what it needs.
+
+| Setting | Job | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` secret | `claude-semantic-check` | Authenticates the gray-zone semantic check |
+| `contents: read` permission | All jobs | Reads the repo |
+| `pull-requests: write` permission | `pr-comment` | Posts the sticky PR comment |
+| `id-token: write` permission | `claude-semantic-check` | Authenticates the semantic check on `main` |
 
 **Required status check setup:**
 
