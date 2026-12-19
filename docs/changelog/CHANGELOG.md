@@ -25,12 +25,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - `OVERDUE_SESSION_HTTPS_ONLY` setting (default `false`) to mark the session cookie `Secure` for HTTPS deployments.
 
 ### Changed
-- Updated locked Python dependencies, raised the PyJWT minimum to 2.15.1, and upgraded WebSockets to 17.3, HTMX to 1.9.12, and Alpine.js to 3.17.5. A targeted `@parcel/watcher` override removes vulnerable CSS toolchain dependencies.
+- Updated locked Python dependencies, raised the PyJWT minimum to 2.15.1, and upgraded WebSockets to 17.3, HTMX to 1.9.12, and Alpine.js to 3.17.6. A targeted `@parcel/watcher` override removes vulnerable CSS toolchain dependencies.
 - Updated the container to `python:3.14.9-slim` and locked runtime installs with uv. Removed unused compiler and pip tooling. Compose now rebuilds the image when `uv.lock` changes.
 - Added Python 3.14 and frontend CI checks, reproducible browser assets, and generated-asset checks that also catch untracked files. The npm gate explicitly rejects advisories at every severity.
 - Documentation update workflow triggers on all merged PRs instead of only those touching `docs/` or `src/` paths.
 - XP display labels updated from "+N pages" format to "+N XP (N pages)" format throughout the UI for clarity.
 - Daily streak bonus increased from +15 XP to +20 XP per day (PR #42).
+- **Dependencies:** refreshed to current releases -- `fastapi` 0.139 → 0.140, `uvicorn[standard]` 0.49.0 → 0.51.0, `sqlalchemy[asyncio]` 2.0.50 → 2.0.51, `typer` 0.26.8 → 0.27.0, `ruff` 0.15.21 → 0.16.0, and `mypy` 2.2 → 2.3.0 (PRs #112, #113, #114).
+- **CSS toolchain:** `@tailwindcss/cli` 4.3.1 → 4.3.3, with `static/css/tailwind.css` rebuilt so the checked-in artifact matches the pinned toolchain. The rebuild picks up two upstream defaults: `--font-sans` now leads with `-apple-system`/`BlinkMacSystemFont`, and `:-moz-focusring` is narrowed to `:where(:not(iframe))`. The pixel art headings (Press Start 2P) and body text (VT323) are unaffected (PRs #111, #115).
+- **CI:** `astral-sh/setup-uv` 8.2.0 → 9.0.0 in the freshness workflows. v9's only breaking change is `prune-cache` defaulting to `false`; the inputs Overdue uses (`enable-cache`, `cache-dependency-glob`, `python-version`) are unchanged (PR #110).
 
 ### Fixed
 - Volume creation and game awards now commit together, so failed awards roll back the volume. Simultaneous reviews create one review and award pages once.

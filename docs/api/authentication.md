@@ -13,11 +13,11 @@ freshness:
 
 # Authentication
 
-Overdue uses JWT tokens ("library cards") for authentication. All write operations require a valid library card.
+Overdue calls a JSON Web Token (JWT) a library card. You can register and log in without one. To create a shelf or volume through the API, send your library card with the request.
 
 ## Overview
 
-Library cards are issued when a librarian logs in and expire after 1 hour (60 minutes). Include the token in the `Authorization` header as a Bearer token.
+The browser signs you in when you register and keeps your library card in a session cookie. The API returns your librarian profile when you register. Call `POST /api/librarians/login` to get a library card, then send it in the `Authorization` header as a Bearer token.
 
 ## Registration
 
@@ -35,7 +35,7 @@ curl -X POST http://localhost:8000/api/librarians/register \
 
 **Requirements:**
 - Username: 3-100 characters, unique
-- Email: valid email format, unique
+- Email addresses must be valid and unique. Overdue stores them in lowercase and returns HTTP 409 if the address is taken, even when the capitalization differs.
 - Password: at least 8 characters and must include an uppercase letter, a
   lowercase letter, a digit, and a special character (`@$!%*?&`)
 
@@ -84,7 +84,7 @@ curl -X POST http://localhost:8000/api/librarians/refresh \
   -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIs..."
 ```
 
-This returns a new library card with a fresh expiry.
+Refresh returns a new library card with your current username and role. If your card has expired, log in again at `POST /api/librarians/login`.
 
 ## Roles and permissions
 
