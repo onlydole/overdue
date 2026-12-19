@@ -12,7 +12,7 @@ freshness:
 
 # CI/CD and Automation
 
-Overdue uses GitHub Actions for continuous integration and automated documentation maintenance. This page describes the workflows, their triggers, and how to configure them.
+Overdue uses GitHub Actions for continuous integration, automated documentation maintenance, and on-demand agent runs. This page describes the workflows, their triggers, and how to configure them.
 
 ## Workflows
 
@@ -29,14 +29,14 @@ Runs Python tests, lint, types, and frontend asset checks as independent jobs. E
 | `test` | `uv run --locked pytest` |
 | `lint` | `uv run --locked ruff check src/ tests/ scripts/` then `uv run --locked ruff format --check src/ tests/ scripts/` |
 | `types` | `uv run --locked mypy src/` |
-| `runtime` | `uv run --locked pytest` on Python 3.14 |
+| `runtime` | `uv run --locked pytest` on Python 3.15 |
 | `frontend` | `npm ci --ignore-scripts`, `npm audit --audit-level=low`, JavaScript syntax checks, and reproducible asset builds |
 
 The jobs run concurrently, so a type error does not hide a test failure.
 
 **Why there is no `paths:` filter:** these are intended to be required status checks, and GitHub never reports a required check that was skipped by a path filter, leaving the PR blocked on a run that will never arrive. Running on every PR costs a couple of cached minutes and always reports.
 
-**Python versions:** the `test` job covers Python 3.12, the minimum supported version. The `runtime` job covers Python 3.14, matching Docker. Both install development dependencies with `uv sync --locked --extra dev`. The test job also regenerates icons and checks that they match the committed SVGs.
+**Python versions:** the `test` job covers Python 3.12, the minimum supported version. The `runtime` job covers Python 3.15, matching Docker. Both install development dependencies with `uv sync --locked --extra dev`. The test job also regenerates icons and checks that they match the committed SVGs.
 
 The frontend job uses Node.js 24. It rebuilds CSS and the vendored HTMX and Alpine.js files, then rejects changes to the committed assets. Browser libraries are development dependencies because the app serves their generated files without a Node.js runtime. Tailwind scans the configured template and JavaScript paths, with automatic repository scanning disabled.
 
@@ -44,7 +44,7 @@ Both asset checks inspect Git status, including untracked files, after regenerat
 
 The npm audit gate deliberately fails on low, moderate, high, and critical advisories, including development and transitive dependencies. These tools execute during builds, so development dependencies remain in scope. This policy can block an unrelated PR when a new advisory appears; fix the dependency or review a policy change rather than silently raising the threshold. The explicit `--audit-level=low` flag records that choice.
 
-Docker uses Python 3.14.9 and installs runtime dependencies from `uv.lock` with `uv sync --locked --no-dev`. Compose Watch rebuilds the image when the lockfile changes. The project stays editable so source syncing still works.
+Docker uses Python 3.15.2 and installs runtime dependencies from `uv.lock` with `uv sync --locked --no-dev`. Compose Watch rebuilds the image when the lockfile changes. The project stays editable so source syncing still works.
 
 **Required repository configuration:** none. The jobs use no secrets and opt into `contents: read` only, so they run on fork PRs.
 
@@ -162,6 +162,12 @@ jq '[.[] | select(.score < 75)]' freshness.json         # below-floor pages
 ```
 
 The generated `freshness.json` is gitignored.
+
+### Pullfrog Agent (`pullfrog.yml`)
+
+Maintainers can start [Pullfrog](https://github.com/pullfrog/pullfrog) from the Actions tab. The workflow accepts a required `prompt` and an optional run `name`. It runs only on `workflow_dispatch` and stops after 90 minutes.
+
+The job checks out the repository with read access, requests an OIDC token and sets `push: restricted`. The pinned action connects to Ollama Cloud at `https://ollama.com/v1` using the `OLLAMA_API_KEY` repository secret. The configured model is `glm-5.3-flash:cloud`. When changing models, check the context and output limits in the workflow alongside the endpoint and API key.
 
 ## Documentation structure
 

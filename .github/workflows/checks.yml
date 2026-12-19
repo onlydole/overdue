@@ -16,7 +16,7 @@
 #   - Separate jobs rather than sequential steps in one job: a type error
 #     shouldn't hide a test failure, and the jobs run concurrently.
 #   - Python 3.12 covers the minimum supported version. The runtime job
-#     also runs the tests on Python 3.14, matching the Docker image.
+#     also runs the tests on Python 3.15, matching the Docker image.
 #
 # Security choices:
 #   - Top-level permissions: {} denies the default GITHUB_TOKEN scope; each
@@ -152,7 +152,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-          python-version: "3.14"
+          python-version: "3.15"
 
       - name: Install dependencies
         run: uv sync --locked --extra dev
