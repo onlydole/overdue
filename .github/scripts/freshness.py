@@ -11,6 +11,13 @@ Refinements over the post's minimal script:
   - Allowlist at .github/freshness-allowlist.txt filters remaining noise via
     fnmatch globs (one pattern per line, '#' comments allowed).
   - Pages with `freshness: { exclude: true }` are dropped from the report.
+  - `--bootstrap` (or FRESHNESS_BOOTSTRAP=1) skips the drift signal for pages
+    that don't yet declare a `freshness.sources` block, so day-one adopters
+    aren't penalized for pages they haven't mapped. Age and TTL still apply.
+  - `_live_symbols` dispatches by file extension. Python uses regex; .ts /
+    .mts / .cts use tree-sitter-typescript. Unknown extensions contribute
+    nothing — those pages behave as if the source had no recognizable
+    definitions until a per-language extractor is added.
 
 Known gap: age delta uses absolute timestamps. A long-lived feature branch
 accumulates age penalty even when code and docs moved together within the
@@ -20,6 +27,7 @@ as a follow-up.
 
 from __future__ import annotations
 
+import argparse
 import fnmatch
 import json
 import os
@@ -128,18 +136,95 @@ def compute_score(
 
 
 def _live_symbols(sources: list[Path]) -> set[str]:
-    """Python-only via regex. Swap for tree-sitter or LSP for polyglot repos."""
+    """Dispatch to per-language extractors based on file extension. Sources
+    in languages we haven't taught the script yet contribute nothing to the
+    live symbol set — those pages effectively behave as if the source had
+    no recognizable definitions until the extractor is wired up."""
     symbols: set[str] = set()
     for s in sources:
         if not s.is_file():
             continue
-        text = s.read_text()
-        symbols.update(re.findall(r"def\s+([A-Za-z_][A-Za-z0-9_]*)", text))
-        symbols.update(re.findall(r"class\s+([A-Za-z_][A-Za-z0-9_]*)", text))
+        if s.suffix == ".py":
+            symbols.update(_live_symbols_python(s.read_text()))
+        elif s.suffix in {".ts", ".mts", ".cts"}:
+            symbols.update(_live_symbols_typescript(s.read_text()))
     return symbols
 
 
-def score(doc: Path, allowlist: list[str] | None = None) -> dict[str, Any] | None:
+def _live_symbols_python(text: str) -> set[str]:
+    """Top-level `def` and `class` names via regex. Misses nested functions
+    and dynamic registrations, but covers the public API surface for the
+    typical Python project."""
+    symbols: set[str] = set()
+    symbols.update(re.findall(r"\b(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)", text))
+    symbols.update(re.findall(r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)", text))
+    return symbols
+
+
+# Tree-sitter query covering the TypeScript declarations a docs page is
+# most likely to reference. Over-capture is deliberately preferred: a
+# symbol named in source but never exported is still "alive" from the
+# drift-detection POV — we only want to flag references that resolve to
+# nothing. Extend this string if your docs reference namespaces or
+# decorators.
+_TS_QUERY_SOURCE = """
+(function_declaration name: (identifier) @name)
+(class_declaration name: (type_identifier) @name)
+(interface_declaration name: (type_identifier) @name)
+(type_alias_declaration name: (type_identifier) @name)
+(enum_declaration name: (identifier) @name)
+(method_definition name: (property_identifier) @name)
+(method_signature name: (property_identifier) @name)
+(lexical_declaration (variable_declarator name: (identifier) @name))
+(variable_declaration (variable_declarator name: (identifier) @name))
+"""
+
+# Compiled lazily on first TS call so importing this module doesn't pay
+# the tree-sitter load cost for Python-only repos.
+_TS_LANGUAGE: Any = None
+_TS_QUERY: Any = None
+
+
+def _live_symbols_typescript(text: str) -> set[str]:
+    """Walk the TypeScript AST via tree-sitter and collect names of every
+    top-level declaration that contributes to the API surface. Requires
+    tree-sitter-typescript (already in this repo's `dev` extra)."""
+    global _TS_LANGUAGE, _TS_QUERY
+    if _TS_QUERY is None:
+        try:
+            from tree_sitter import Language, Query
+            from tree_sitter_typescript import language_typescript
+        except ImportError as e:
+            raise ImportError(
+                "TypeScript source files require tree-sitter and "
+                "tree-sitter-typescript. Install with `uv sync --extra dev` "
+                "or `pip install tree-sitter tree-sitter-typescript`."
+            ) from e
+        _TS_LANGUAGE = Language(language_typescript())
+        _TS_QUERY = Query(_TS_LANGUAGE, _TS_QUERY_SOURCE)
+
+    from tree_sitter import Parser, QueryCursor
+
+    parser = Parser(_TS_LANGUAGE)
+    tree = parser.parse(text.encode("utf-8"))
+    cursor = QueryCursor(_TS_QUERY)
+    captures = cursor.captures(tree.root_node)
+
+    symbols: set[str] = set()
+    # tree-sitter ≥ 0.25 surfaces captures as dict[str, list[Node]] via
+    # QueryCursor.captures. The dict key is the capture name (`@name`).
+    for nodes in captures.values():
+        for node in nodes:
+            symbols.add(node.text.decode("utf-8"))
+    return symbols
+
+
+def score(
+    doc: Path,
+    allowlist: list[str] | None = None,
+    *,
+    bootstrap: bool = False,
+) -> dict[str, Any] | None:
     if allowlist is None:
         allowlist = load_allowlist()
     raw = doc.read_text()
@@ -148,16 +233,38 @@ def score(doc: Path, allowlist: list[str] | None = None) -> dict[str, Any] | Non
         return None
     freshness = front.get("freshness", {}) if isinstance(front.get("freshness"), dict) else {}
 
+    declared_sources = freshness.get("sources") or []
+    if isinstance(declared_sources, str):
+        declared_sources = [declared_sources]
     sources: list[Path] = []
-    for pattern in freshness.get("sources", []):
+    for pattern in declared_sources:
         sources.extend(REPO_ROOT.glob(pattern))
 
     doc_age = days(last_touched(doc))
     youngest_source_age = min((days(last_touched(s)) for s in sources), default=doc_age)
 
-    referenced = extract_referenced_symbols(raw)
-    missing = compute_missing(referenced, _live_symbols(sources))
-    missing = apply_allowlist(missing, allowlist)
+    # Bootstrap mode: pages that haven't been mapped to a sources block yet
+    # opt out of the drift signal entirely. Age and TTL still apply. The
+    # intent is a clean day-one baseline that doesn't penalize pages whose
+    # author hasn't gotten around to declaring `freshness.sources` yet.
+    #
+    # We key off whether `sources` was *declared* (key present and non-empty)
+    # rather than whether the globs resolved to files. A page that opted in
+    # via `sources: ['src/foo.py']` where foo.py has since been renamed is a
+    # broken config, not a day-one page — its drift signal should still fire.
+    bootstrapped = bool(bootstrap and not declared_sources)
+    missing: set[str]
+    if bootstrapped:
+        missing = set()
+    else:
+        referenced = extract_referenced_symbols(raw)
+        if not referenced:
+            # Perf shortcut: nothing to look up, so don't bother reading
+            # and parsing the source files.
+            missing = set()
+        else:
+            missing = compute_missing(referenced, _live_symbols(sources))
+            missing = apply_allowlist(missing, allowlist)
 
     ttl = freshness.get("ttl_days")
     return {
@@ -174,19 +281,58 @@ def score(doc: Path, allowlist: list[str] | None = None) -> dict[str, Any] | Non
         "critical": bool(front.get("critical", False)),
         "missing_symbols": sorted(missing),
         "source_count": len(sources),
+        "bootstrapped": bootstrapped,
     }
 
 
-def main() -> int:
+def discover_docs() -> list[Path]:
+    """Every .md/.mdx under DOCS_DIR plus any *.md/.mdx at REPO_ROOT that
+    opts in via a `freshness:` frontmatter block. Root files without that
+    block are skipped (README.md and similar shouldn't be silently scored)."""
+    found: set[Path] = set()
+    if DOCS_DIR.exists():
+        found.update(DOCS_DIR.rglob("*.md"))
+        found.update(DOCS_DIR.rglob("*.mdx"))
+    for p in (*REPO_ROOT.glob("*.md"), *REPO_ROOT.glob("*.mdx")):
+        if "freshness" in parse_frontmatter(p.read_text(errors="ignore")):
+            found.add(p.resolve())
+    return sorted(found)
+
+
+def _env_truthy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Documentation freshness scorer.",
+    )
+    parser.add_argument(
+        "--bootstrap",
+        action="store_true",
+        default=_env_truthy("FRESHNESS_BOOTSTRAP"),
+        help=(
+            "Skip the drift signal for pages without a `freshness.sources` "
+            "block. Useful during initial adoption: pages you haven't mapped "
+            "yet won't take a drift penalty just because their inline-code "
+            "references aren't found in any source. Also reads "
+            "FRESHNESS_BOOTSTRAP=1 from the environment."
+        ),
+    )
+    args = parser.parse_args(argv)
+
     allowlist = load_allowlist()
     report: list[dict[str, Any]] = []
-    for p in sorted(DOCS_DIR.rglob("*.md")):
-        result = score(p, allowlist)
+    for p in discover_docs():
+        result = score(p, allowlist, bootstrap=args.bootstrap)
         if result is not None:
             report.append(result)
     out = REPO_ROOT / "freshness.json"
     out.write_text(json.dumps(report, indent=2))
-    print(f"Wrote {len(report)} pages to {out}")
+
+    bootstrapped = sum(1 for r in report if r.get("bootstrapped"))
+    suffix = f" ({bootstrapped} bootstrapped, drift skipped)" if bootstrapped else ""
+    print(f"Wrote {len(report)} pages to {out}{suffix}")
     return 0
 
 

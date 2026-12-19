@@ -7,23 +7,25 @@ badge collection.
 """
 
 import random
-from datetime import datetime, timedelta
+from datetime import timedelta
+from typing import Any
 
-from passlib.context import CryptContext
-from sqlalchemy import select, delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.auth.passwords import hash_password
 from src.db.tables import (
-    LibrarianRow,
-    VolumeRow,
-    ShelfRow,
-    ReviewRow,
-    XPLedgerRow,
     BadgeRow,
+    BulletinRow,
+    LibrarianRow,
+    ReviewRow,
+    ShelfRow,
     StreakRow,
+    VolumeRow,
+    XPLedgerRow,
+    volume_bookmarks,
 )
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+from src.utils import utcnow
 
 # ---------------------------------------------------------------------------
 # Rank thresholds (mirrored from src.config.defaults for self-containment)
@@ -40,7 +42,7 @@ _RANKS: list[tuple[str, int]] = [
 # ---------------------------------------------------------------------------
 # Difficulty profiles
 # ---------------------------------------------------------------------------
-DIFFICULTY_PROFILES: dict[str, dict] = {
+DIFFICULTY_PROFILES: dict[str, dict[str, Any]] = {
     "casual": {
         "xp_range": (50, 400),
         "volume_range": (1, 3),
@@ -75,17 +77,40 @@ DIFFICULTY_PROFILES: dict[str, dict] = {
 # ---------------------------------------------------------------------------
 NAME_POOLS: dict[str, list[str]] = {
     "casual": [
-        "bookworm", "reader", "browser", "skimmer", "flipper",
-        "scanner", "glancer", "peeker", "leafer", "drifter",
+        "bookworm",
+        "reader",
+        "browser",
+        "skimmer",
+        "flipper",
+        "scanner",
+        "glancer",
+        "peeker",
+        "leafer",
+        "drifter",
     ],
     "diligent": [
-        "scholar", "student", "learner", "seeker", "thinker",
-        "noter", "studier", "curator", "indexer", "reviewer",
+        "scholar",
+        "student",
+        "learner",
+        "seeker",
+        "thinker",
+        "noter",
+        "studier",
+        "curator",
+        "indexer",
+        "reviewer",
     ],
     "obsessive": [
-        "archivist_x", "libmaster", "tome_lord", "page_sage",
-        "book_dragon", "stack_king", "lore_keeper", "ink_wizard",
-        "shelf_titan", "data_monk",
+        "archivist_x",
+        "libmaster",
+        "tome_lord",
+        "page_sage",
+        "book_dragon",
+        "stack_king",
+        "lore_keeper",
+        "ink_wizard",
+        "shelf_titan",
+        "data_monk",
     ],
 }
 
@@ -222,6 +247,7 @@ _GENERIC_CONTENT_POOL: list[str] = [
 # Helper: rank lookup
 # =========================================================================
 
+
 def get_rank_for_xp(xp: int) -> str:
     """Return the rank name corresponding to the given XP total."""
     current_rank = _RANKS[0][0]
@@ -234,6 +260,7 @@ def get_rank_for_xp(xp: int) -> str:
 # =========================================================================
 # Create a single bot
 # =========================================================================
+
 
 async def create_bot(
     session: AsyncSession,
@@ -263,8 +290,7 @@ async def create_bot(
     """
     if difficulty not in DIFFICULTY_PROFILES:
         raise ValueError(
-            f"Unknown difficulty {difficulty!r}; "
-            f"choose from {list(DIFFICULTY_PROFILES)}"
+            f"Unknown difficulty {difficulty!r}; choose from {list(DIFFICULTY_PROFILES)}"
         )
 
     profile = DIFFICULTY_PROFILES[difficulty]
@@ -280,12 +306,13 @@ async def create_bot(
     role = get_rank_for_xp(total_xp)
 
     # -- avatar ------------------------------------------------------------
-    avatar_num = random.randint(1, 12)
-    avatar_id = f"avatar_{avatar_num:02d}"
+    from src.game.avatars import AVATAR_CATALOG
+
+    avatar_id = random.choice(list(AVATAR_CATALOG))
 
     # -- hashed password (bots cannot log in) ------------------------------
     dummy_password = f"bot-no-login-{random.randint(100000, 999999)}"
-    hashed_password = pwd_context.hash(dummy_password)
+    hashed_password = hash_password(dummy_password)
 
     # -- create the librarian row ------------------------------------------
     bot = LibrarianRow(
@@ -301,7 +328,7 @@ async def create_bot(
     session.add(bot)
     await session.flush()  # assigns bot.id
 
-    now = datetime.utcnow()
+    now = utcnow()
 
     # -- XP ledger entries (staggered over past days) ----------------------
     remaining_xp = total_xp
@@ -429,6 +456,7 @@ async def create_bot(
 # Remove bots
 # =========================================================================
 
+
 async def remove_bot(session: AsyncSession, username: str) -> bool:
     """Remove a single bot and all of its related data.
 
@@ -444,22 +472,30 @@ async def remove_bot(session: AsyncSession, username: str) -> bool:
     if bot is None:
         return False
 
-    # Delete dependent rows that do not cascade automatically
-    await session.execute(
-        delete(ReviewRow).where(ReviewRow.librarian_id == bot.id)
+    # Delete dependent rows that do not cascade automatically. Bulk deletes
+    # bypass ORM cascades, so reviews left by OTHER librarians on the bot's
+    # volumes (and the volumes' bookmark rows) must go explicitly before the
+    # volumes themselves, or they'd survive pointing at dead volume ids.
+    volume_ids_result = await session.execute(
+        select(VolumeRow.id).where(VolumeRow.author_id == bot.id)
     )
-    await session.execute(
-        delete(VolumeRow).where(VolumeRow.author_id == bot.id)
-    )
-    await session.execute(
-        delete(XPLedgerRow).where(XPLedgerRow.librarian_id == bot.id)
-    )
-    await session.execute(
-        delete(BadgeRow).where(BadgeRow.librarian_id == bot.id)
-    )
-    await session.execute(
-        delete(StreakRow).where(StreakRow.librarian_id == bot.id)
-    )
+    volume_ids = [vid for (vid,) in volume_ids_result]
+    if volume_ids:
+        await session.execute(delete(ReviewRow).where(ReviewRow.volume_id.in_(volume_ids)))
+        await session.execute(
+            volume_bookmarks.delete().where(volume_bookmarks.c.volume_id.in_(volume_ids))
+        )
+    await session.execute(delete(ReviewRow).where(ReviewRow.librarian_id == bot.id))
+    await session.execute(delete(VolumeRow).where(VolumeRow.author_id == bot.id))
+    await session.execute(delete(XPLedgerRow).where(XPLedgerRow.librarian_id == bot.id))
+    await session.execute(delete(BadgeRow).where(BadgeRow.librarian_id == bot.id))
+    await session.execute(delete(StreakRow).where(StreakRow.librarian_id == bot.id))
+    await session.execute(delete(BulletinRow).where(BulletinRow.librarian_id == bot.id))
+    # Shelves are deliberately NOT cleaned up here: no code path creates
+    # bot-owned shelves, and one appearing would mean human volumes could be
+    # riding on it -- with FK enforcement on, deleting the bot then fails
+    # loudly instead of leaving a dangling created_by, which is the behavior
+    # we want for that (unexpected) state.
 
     await session.delete(bot)
     await session.flush()
@@ -484,7 +520,8 @@ async def remove_all_bots(session: AsyncSession) -> int:
 # List bots
 # =========================================================================
 
-async def list_bots(session: AsyncSession) -> list[dict]:
+
+async def list_bots(session: AsyncSession) -> list[dict[str, Any]]:
     """Return a summary list of all bot librarians."""
     result = await session.execute(
         select(LibrarianRow).where(LibrarianRow.is_bot == True)  # noqa: E712
@@ -507,10 +544,11 @@ async def list_bots(session: AsyncSession) -> list[dict]:
 # Simulate ongoing activity
 # =========================================================================
 
+
 async def simulate_bot_activity(
     session: AsyncSession,
     bot_username: str | None = None,
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Simulate a round of activity for one or all bots.
 
     For each bot the simulation:
@@ -549,11 +587,13 @@ async def simulate_bot_activity(
         )
         bots = list(result.scalars().all())
 
-    now = datetime.utcnow()
-    changes: list[dict] = []
+    now = utcnow()
+    changes: list[dict[str, Any]] = []
 
     for bot in bots:
-        profile = DIFFICULTY_PROFILES.get(bot.bot_difficulty or "casual", DIFFICULTY_PROFILES["casual"])
+        profile = DIFFICULTY_PROFILES.get(
+            bot.bot_difficulty or "casual", DIFFICULTY_PROFILES["casual"]
+        )
 
         # -- award XP ------------------------------------------------------
         xp_gained = random.randint(*profile["activity_xp_range"])
@@ -568,9 +608,7 @@ async def simulate_bot_activity(
         session.add(ledger_entry)
 
         # -- maybe add a review --------------------------------------------
-        vol_result = await session.execute(
-            select(VolumeRow).where(VolumeRow.author_id == bot.id)
-        )
+        vol_result = await session.execute(select(VolumeRow).where(VolumeRow.author_id == bot.id))
         bot_volumes = vol_result.scalars().all()
         if bot_volumes and random.random() < profile["streak_continue_chance"]:
             vol = random.choice(bot_volumes)

@@ -1,14 +1,15 @@
 """Librarian registration, login, and profile."""
 
 import re
-from datetime import datetime, timedelta
+from datetime import timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from passlib.context import CryptContext
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.auth.library_card import create_library_card, verify_library_card
+from src.auth.passwords import hash_password, verify_password
 from src.config.settings import settings
 from src.db.engine import get_session
 from src.db.tables import BadgeRow, LibrarianRow, StreakRow
@@ -16,9 +17,9 @@ from src.game.badges import get_earned_badges
 from src.game.streaks import get_streak
 from src.game.xp import get_next_rank, get_rank, get_recent_awards
 from src.models.librarian import LibrarianCreate, LibrarianLogin, LibrarianResponse, LibraryCard
+from src.utils import utcnow
 
 router = APIRouter()
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 PASSWORD_PATTERN = re.compile(
     r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$"
@@ -35,7 +36,10 @@ async def register(
     if not PASSWORD_PATTERN.match(body.password):
         raise HTTPException(
             status_code=422,
-            detail="Password must be at least 8 characters with uppercase, lowercase, digit, and special character.",
+            detail=(
+                "Password must be at least 8 characters with uppercase, "
+                "lowercase, digit, and special character."
+            ),
         )
 
     # Check for existing username
@@ -45,17 +49,22 @@ async def register(
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="That username is already taken.")
 
-    # Check for existing email
+    # Lowercase to match the web flows: the unique index is case-sensitive, so
+    # mixed-case registration would let Foo@x.com and foo@x.com coexist.
+    email = body.email.strip().lower()
+
+    # Check for existing email (case-insensitively, so rows stored mixed-case
+    # by earlier versions still block their lowercase duplicates)
     existing_email = await session.execute(
-        select(LibrarianRow).where(LibrarianRow.email == body.email)
+        select(LibrarianRow).where(func.lower(LibrarianRow.email) == email)
     )
     if existing_email.scalar_one_or_none():
         raise HTTPException(status_code=409, detail="That email is already registered.")
 
     librarian = LibrarianRow(
         username=body.username,
-        email=body.email,
-        hashed_password=pwd_context.hash(body.password),
+        email=email,
+        hashed_password=hash_password(body.password),
     )
     session.add(librarian)
     await session.commit()
@@ -74,7 +83,7 @@ async def login(
     )
     librarian = result.scalar_one_or_none()
 
-    if not librarian or not pwd_context.verify(body.password, librarian.hashed_password):
+    if not librarian or not verify_password(body.password, librarian.hashed_password):
         raise HTTPException(
             status_code=401,
             detail="You'll need a library card to access the stacks.",
@@ -94,7 +103,7 @@ async def login(
 @router.post("/refresh", response_model=LibraryCard)
 async def refresh_token(
     session: AsyncSession = Depends(get_session),
-    payload: dict = Depends(verify_library_card),
+    payload: dict[str, Any] = Depends(verify_library_card),
 ) -> LibraryCard:
     """Refresh a library card before it expires."""
     librarian_id = int(payload["sub"])
@@ -116,8 +125,8 @@ async def refresh_token(
 @router.get("/me/xp")
 async def get_my_xp(
     session: AsyncSession = Depends(get_session),
-    payload: dict = Depends(verify_library_card),
-) -> dict:
+    payload: dict[str, Any] = Depends(verify_library_card),
+) -> dict[str, Any]:
     """Get the current librarian's XP summary."""
     librarian_id = int(payload["sub"])
     librarian = await session.get(LibrarianRow, librarian_id)
@@ -139,8 +148,8 @@ async def get_my_xp(
 @router.get("/me/badges")
 async def get_my_badges(
     session: AsyncSession = Depends(get_session),
-    payload: dict = Depends(verify_library_card),
-) -> dict:
+    payload: dict[str, Any] = Depends(verify_library_card),
+) -> dict[str, Any]:
     """Get the current librarian's earned badges."""
     librarian_id = int(payload["sub"])
     badges = await get_earned_badges(session, librarian_id)
@@ -150,8 +159,8 @@ async def get_my_badges(
 @router.get("/me/streak")
 async def get_my_streak(
     session: AsyncSession = Depends(get_session),
-    payload: dict = Depends(verify_library_card),
-) -> dict:
+    payload: dict[str, Any] = Depends(verify_library_card),
+) -> dict[str, Any]:
     """Get the current librarian's review streak."""
     librarian_id = int(payload["sub"])
     return await get_streak(session, librarian_id)
@@ -160,17 +169,17 @@ async def get_my_streak(
 @router.get("/leaderboard")
 async def get_leaderboard(
     session: AsyncSession = Depends(get_session),
-    limit: int = 10,
+    limit: int = Query(10, ge=1, le=100),
     timeframe: str = Query("all-time", description="Filter: week, month, or all-time"),
     sort_by: str = Query("xp", description="Sort by: xp or streak"),
-) -> dict:
+) -> dict[str, Any]:
     """Get the top librarians by pages read or streak length."""
     from src.db.tables import XPLedgerRow
 
     if timeframe == "week":
-        cutoff = datetime.utcnow() - timedelta(weeks=1)
+        cutoff = utcnow() - timedelta(weeks=1)
     elif timeframe == "month":
-        cutoff = datetime.utcnow() - timedelta(days=30)
+        cutoff = utcnow() - timedelta(days=30)
     else:
         cutoff = None
 
@@ -201,9 +210,7 @@ async def get_leaderboard(
         )
     else:
         result = await session.execute(
-            select(LibrarianRow)
-            .order_by(LibrarianRow.total_xp.desc())
-            .limit(limit)
+            select(LibrarianRow).order_by(LibrarianRow.total_xp.desc()).limit(limit)
         )
 
     librarians = result.scalars().all()
@@ -220,14 +227,16 @@ async def get_leaderboard(
         )
         streak = streak_result.scalar_one_or_none()
 
-        entries.append({
-            "rank_position": i,
-            "username": lib.username,
-            "total_xp": lib.total_xp,
-            "librarian_rank": get_rank(lib.total_xp),
-            "badge_count": badge_count,
-            "current_streak": streak.current_streak if streak else 0,
-        })
+        entries.append(
+            {
+                "rank_position": i,
+                "username": lib.username,
+                "total_xp": lib.total_xp,
+                "librarian_rank": get_rank(lib.total_xp),
+                "badge_count": badge_count,
+                "current_streak": streak.current_streak if streak else 0,
+            }
+        )
 
     return {
         "entries": entries,

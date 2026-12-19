@@ -13,17 +13,17 @@ freshness:
 
 # Quick Start
 
-Get your library open for business in under two minutes.
+Run a local library with Docker Compose.
 
 ## 1. Launch with Docker Compose
 
 ```bash
 git clone https://github.com/onlydole/overdue.git
 cd overdue
-docker compose up --build
+docker compose up --build --detach
 ```
 
-That's it. The database is created, demo shelves and volumes are seeded, bot players are active, and the server is running. Open `http://localhost:8000`.
+Open `http://localhost:8000` once the server starts. Overdue seeds demo shelves and volumes when the database has no librarians. Docker Compose keeps the database in the `overdue-data` volume between runs.
 
 ## 2. Register a librarian
 
@@ -31,7 +31,7 @@ Visit `http://localhost:8000/register` in your browser, pick an avatar, and crea
 
 ## 3. Shelve your first volume
 
-Navigate to any shelf and click **New Volume**. Give it a title and some content -- this is knowledge you want to keep fresh.
+Open a shelf and click **+ Add Volume**. Give your volume a title and some content.
 
 ## 4. Watch the dust settle
 
@@ -39,7 +39,7 @@ Head to the Reading Room (`http://localhost:8000`). Your volume's Dewey Score is
 
 ## 5. Review before it's too late
 
-Open your volume and hit **Review** (or press `Enter`). The score resets to 100, you earn XP, and your streak begins.
+Wait until the Dewey Score drops below 99.9. Open your volume and press `Enter` to review it. The score resets to 100 and you earn XP. Reviewing again while the score is at least 99.9 earns no XP and adds no review to the history.
 
 ## 6. Check the leaderboard
 
@@ -54,13 +54,11 @@ Docker Compose commands for managing the library:
 docker compose exec overdue overdue bots simulate
 
 # Add more bots to the competition
-docker compose exec overdue overdue bots create obsessive --count 2
+docker compose exec overdue overdue bots add obsessive --count 2
 
-# Check library statistics
-docker compose exec overdue overdue stats
-
-# Re-seed demo data
-docker compose exec overdue overdue seed demo
+# Sign in to the CLI with your librarian account and check your stats
+docker compose exec overdue overdue auth login
+docker compose exec overdue overdue stats summary
 ```
 
 ## Using the API
@@ -71,12 +69,12 @@ If you prefer curl, register and get a library card first:
 # Register
 curl -X POST http://localhost:8000/api/librarians/register \
   -H "Content-Type: application/json" \
-  -d '{"username": "ada", "email": "ada@example.com", "password": "lovelace1815"}'
+  -d '{"username": "ada", "email": "ada@example.com", "password": "Lovelace1815!"}'
 
 # Login (get your library card)
 curl -X POST http://localhost:8000/api/librarians/login \
   -H "Content-Type: application/json" \
-  -d '{"username": "ada", "password": "lovelace1815"}'
+  -d '{"username": "ada", "password": "Lovelace1815!"}'
 
 # Check the library's mood
 curl http://localhost:8000/api/reading-room/health

@@ -4,12 +4,12 @@ import os
 import random
 import secrets
 import string
-from datetime import datetime, timedelta
+from datetime import timedelta
 
-from passlib.context import CryptContext
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.auth.passwords import hash_password
 from src.db.tables import (
     BadgeRow,
     LibrarianRow,
@@ -20,8 +20,7 @@ from src.db.tables import (
     XPLedgerRow,
     volume_bookmarks,
 )
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+from src.utils import utcnow
 
 
 def _generate_demo_password() -> str:
@@ -41,14 +40,19 @@ async def is_db_empty(session: AsyncSession) -> bool:
     return result.scalar_one_or_none() is None
 
 
-async def seed_demo_data(session: AsyncSession) -> None:
-    """Populate database with demo data for an interesting initial experience."""
-    now = datetime.utcnow()
+async def seed_demo_data(session: AsyncSession) -> str:
+    """Populate database with demo data for an interesting initial experience.
+
+    Returns the demo account password so callers can surface it -- generating
+    it here and reporting it elsewhere would hand the user a password that was
+    never hashed into the database.
+    """
+    now = utcnow()
 
     # --- Librarians at varying XP levels ---
     # Password comes from OVERDUE_DEMO_PASSWORD env var or is randomly generated
     demo_password = _get_demo_password()
-    hashed = pwd_context.hash(demo_password)
+    hashed = hash_password(demo_password)
     librarians = [
         LibrarianRow(
             username="archie",
@@ -98,6 +102,7 @@ async def seed_demo_data(session: AsyncSession) -> None:
     # Offsets in "decay units" (default: 10 seconds each).
     # This creates a nice spread of scores immediately on startup.
     from src.config.settings import settings
+
     decay_unit = settings.dewey_decay_seconds  # seconds per decay unit
 
     volume_defs = [
@@ -125,7 +130,11 @@ async def seed_demo_data(session: AsyncSession) -> None:
     for title, shelf_idx, author_idx, units_ago, bmarks in volume_defs:
         vol = VolumeRow(
             title=title,
-            content=f"Comprehensive notes on {title.lower()}. This volume covers key concepts, best practices, and real-world examples gathered from production experience.",
+            content=(
+                f"Comprehensive notes on {title.lower()}. This volume covers key "
+                "concepts, best practices, and real-world examples gathered from "
+                "production experience."
+            ),
             shelf_id=shelves[shelf_idx].id,
             author_id=librarians[author_idx].id,
             last_reviewed_at=now - timedelta(seconds=units_ago * decay_unit),
@@ -138,9 +147,7 @@ async def seed_demo_data(session: AsyncSession) -> None:
     # Add bookmarks
     for vol, bmarks in volumes:
         for tag in bmarks:
-            await session.execute(
-                volume_bookmarks.insert().values(volume_id=vol.id, bookmark=tag)
-            )
+            await session.execute(volume_bookmarks.insert().values(volume_id=vol.id, bookmark=tag))
 
     # --- Reviews ---
     # (vol_idx, author_idx, decay_units_ago, score_before)
@@ -189,8 +196,18 @@ async def seed_demo_data(session: AsyncSession) -> None:
     # --- Streaks ---
     cooldown = settings.streak_cooldown_seconds
     streaks = [
-        StreakRow(librarian_id=librarians[0].id, current_streak=12, longest_streak=45, last_review_date=now - timedelta(seconds=cooldown)),
-        StreakRow(librarian_id=librarians[1].id, current_streak=3, longest_streak=8, last_review_date=now - timedelta(seconds=cooldown)),
+        StreakRow(
+            librarian_id=librarians[0].id,
+            current_streak=12,
+            longest_streak=45,
+            last_review_date=now - timedelta(seconds=cooldown),
+        ),
+        StreakRow(
+            librarian_id=librarians[1].id,
+            current_streak=3,
+            longest_streak=8,
+            last_review_date=now - timedelta(seconds=cooldown),
+        ),
     ]
     for s in streaks:
         session.add(s)
@@ -220,3 +237,5 @@ async def seed_demo_data(session: AsyncSession) -> None:
     await create_bot(session, "casual", name="bookworm42")
     await create_bot(session, "diligent", name="scholar_jane")
     await session.commit()
+
+    return demo_password

@@ -1,6 +1,6 @@
 """High-fidelity pixel-vector icon system.
 
-Provides 28 crisp SVG icons (24x24 grid) for use throughout the UI.
+Provides 26 crisp SVG icons (24x24 grid) for use throughout the UI.
 Replaces the old 16x16 bitmap system with vector paths that scale perfectly.
 
 Public API:
@@ -13,7 +13,6 @@ from __future__ import annotations
 from src.game.icons._catalog import ICON_CATALOG
 from src.game.icons._renderer import render_icon_svg as _render_icon_svg
 from src.game.icons._renderer import render_icon_svg_bare as _render_icon_svg_bare
-
 
 # ---------------------------------------------------------------------------
 # Public API

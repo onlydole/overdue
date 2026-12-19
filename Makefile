@@ -2,7 +2,7 @@
 # Overdue – Makefile
 # ──────────────────────────────────────────────────────────────
 SHELL      := /bin/sh
-PYTHON     := python3
+UV         := uv
 VENV       := .venv
 COMPOSE    := docker compose
 
@@ -13,13 +13,11 @@ COMPOSE    := docker compose
 # ──────────────────────────────────────────────────────────────
 
 .PHONY: venv
-venv: $(VENV)/.installed ## Create a local venv for editor intelligence (autocomplete, go-to-def)
+venv: $(VENV)/.installed ## Sync the locked development environment with uv
 
-$(VENV)/.installed: pyproject.toml
+$(VENV)/.installed: pyproject.toml uv.lock
 	@echo "⟳  Syncing editor venv…"
-	$(PYTHON) -m venv $(VENV)
-	$(VENV)/bin/pip install --quiet --upgrade pip
-	$(VENV)/bin/pip install --quiet -e ".[dev]"
+	$(UV) sync --locked --extra dev
 	@touch $@
 
 .PHONY: venv-clean
@@ -54,24 +52,26 @@ shell: ## Open a shell inside the running container
 	$(COMPOSE) exec overdue /bin/bash
 
 # ──────────────────────────────────────────────────────────────
-# Quality (runs inside Docker)
+# Quality (runs in the local venv -- the Docker image ships without
+# dev tools, tests, or scripts, so exec'ing into it cannot work)
 # ──────────────────────────────────────────────────────────────
 
 .PHONY: lint
-lint: ## Run ruff linter
-	$(COMPOSE) exec overdue ruff check src/
+lint: venv ## Run ruff linter
+	$(VENV)/bin/ruff check src/ tests/ scripts/
+	$(VENV)/bin/ruff format --check src/ tests/ scripts/
 
 .PHONY: format
-format: ## Run ruff formatter
-	$(COMPOSE) exec overdue ruff format src/
+format: venv ## Run ruff formatter
+	$(VENV)/bin/ruff format src/ tests/ scripts/
 
 .PHONY: typecheck
-typecheck: ## Run mypy type checker
-	$(COMPOSE) exec overdue mypy src/
+typecheck: venv ## Run mypy type checker
+	$(VENV)/bin/mypy src/
 
 .PHONY: test
-test: ## Run the test suite
-	$(COMPOSE) exec overdue pytest
+test: venv ## Run the test suite
+	$(VENV)/bin/pytest
 
 .PHONY: check
 check: lint typecheck test ## Run lint + typecheck + tests
@@ -81,8 +81,8 @@ check: lint typecheck test ## Run lint + typecheck + tests
 # ──────────────────────────────────────────────────────────────
 
 .PHONY: icons
-icons: ## Rebuild pixel art icon and avatar SVGs
-	$(COMPOSE) exec overdue python scripts/build_icons.py
+icons: venv ## Rebuild pixel art icon and avatar SVGs
+	$(VENV)/bin/python scripts/build_icons.py
 
 # ──────────────────────────────────────────────────────────────
 # Help

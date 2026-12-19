@@ -1,6 +1,15 @@
 """Overdue CLI entry point."""
 
+from importlib.metadata import version as package_version
+
 import typer
+
+from src.cli.commands.auth import app as auth_app
+from src.cli.commands.bots import app as bots_app
+from src.cli.commands.seed import app as seed_app
+from src.cli.commands.shelves import app as shelves_app
+from src.cli.commands.stats import app as stats_app
+from src.cli.commands.volumes import app as volumes_app
 
 app = typer.Typer(
     name="overdue",
@@ -12,7 +21,7 @@ app = typer.Typer(
 @app.command()
 def version() -> None:
     """Show the Overdue version."""
-    typer.echo("overdue 0.1.0a1")
+    typer.echo(f"overdue {package_version('overdue')}")
 
 
 @app.command()
@@ -28,16 +37,14 @@ def serve(
 
 
 # Register command groups
-from src.cli.commands.auth import app as auth_app
-from src.cli.commands.shelves import app as shelves_app
-from src.cli.commands.volumes import app as volumes_app
-from src.cli.commands.bots import app as bots_app
-from src.cli.commands.seed import app as seed_app
-from src.cli.commands.stats import app as stats_app
-
 app.add_typer(auth_app, name="auth")
 app.add_typer(shelves_app, name="shelves")
 app.add_typer(volumes_app, name="volumes")
 app.add_typer(stats_app, name="stats")
 app.add_typer(seed_app, name="seed")
 app.add_typer(bots_app, name="bots")
+
+if __name__ == "__main__":
+    # Makes `python -m src.cli.main` work; without it the module imports,
+    # builds the app, and exits 0 without running anything.
+    app()

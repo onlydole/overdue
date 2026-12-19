@@ -33,9 +33,10 @@ Open `http://localhost:8000`, register your first librarian, and start shelving.
 The database, demo data, and bot players are all set up automatically. Manage the library with Docker Compose:
 
 ```bash
-docker compose exec overdue overdue bots simulate    # Shuffle the leaderboard
-docker compose exec overdue overdue stats             # Library statistics
-docker compose exec overdue overdue seed demo         # Re-seed demo data
+docker compose exec overdue overdue bots simulate     # Shuffle the leaderboard
+docker compose exec overdue overdue auth login        # Sign in to the CLI
+docker compose exec overdue overdue stats summary     # Personal stats summary
+docker compose exec overdue overdue seed seed --reset # Re-seed demo data (wipes existing data)
 ```
 
 <details>
@@ -44,9 +45,8 @@ docker compose exec overdue overdue seed demo         # Re-seed demo data
 ```bash
 git clone https://github.com/onlydole/overdue.git
 cd overdue
-python -m venv .venv
+uv sync --locked --extra dev
 source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
 uvicorn src.main:app --reload
 ```
 
@@ -62,14 +62,14 @@ uvicorn src.main:app --reload
 | Database | SQLAlchemy async + aiosqlite (SQLite default) |
 | Auth | PyJWT (HS256) with HMAC-safe key derivation |
 | CLI | Typer with subcommands for everything |
-| Deployment | Docker (Python 3.12-slim), non-root, healthcheck |
+| Deployment | Docker (Python 3.14-slim image), non-root, healthcheck |
 
 ## API Quick Reference
 
 | Endpoint | What It Does |
 |---|---|
-| `POST /api/librarians/register` | Get your library card |
-| `POST /api/librarians/login` | Flash your credentials |
+| `POST /api/librarians/register` | Create your librarian profile |
+| `POST /api/librarians/login` | Flash your credentials, get your library card |
 | `POST /api/volumes/` | Shelve new knowledge |
 | `POST /api/volumes/{id}/review` | Brush off the dust |
 | `GET /api/reading-room/health` | Check the library's mood |
@@ -135,13 +135,23 @@ docs/           # Guides, API reference, architecture, changelog
 
 ## Documentation Freshness
 
-Every page under `docs/` gets a 0--100 score from three deterministic signals: how old the doc is relative to the source files it describes, whether it's past the `ttl_days` it declared in frontmatter, and whether the backticked symbols it references still exist in those source files. The CI workflow posts a sticky comment with per-page deltas on every PR, routes any 35--64 gray-zone page to Claude for a semantic STILL_ACCURATE / DRIFTED / NEEDS_HUMAN_REVIEW call, and fails the build when the median drops below 75 or any `critical: true` page below 60. The badge above is regenerated on every push to `main`.
+Every page under `docs/` gets a 0--100 score from three deterministic signals: how old the doc is relative to the source files it describes, whether it's past the `ttl_days` it declared in frontmatter, and whether the backticked symbols it references still exist in those source files. The CI workflow posts a sticky comment with per-page deltas on every PR, routes any 35--64 gray-zone page to Claude for a semantic STILL_ACCURATE / DRIFTED / NEEDS_HUMAN_REVIEW call, and fails the build when the median drops below 75 or any `critical: true` page scores 60 or below. The badge above is regenerated on every push to `main`.
 
 Recompute locally:
 
 ```bash
 uv run python .github/scripts/freshness.py
 ```
+
+### Bootstrap Mode
+
+During initial adoption, use `--bootstrap` (or set `FRESHNESS_BOOTSTRAP=1`) to skip the drift signal for pages that don't yet declare a `freshness.sources` block. Day-one adopters won't be penalized for pages they haven't mapped yet -- instead of a sea of 60s caused by inline-code false positives, unmapped pages get an honest baseline score. Age and TTL checks still apply.
+
+```bash
+uv run python .github/scripts/freshness.py --bootstrap
+```
+
+The distinction is whether a page has *declared* sources (key present and non-empty), not whether the globs resolved to files. A page with a stale or broken `sources: ['src/missing.py']` (file renamed or deleted) still gets drift scoring -- bootstrap is for unmapped pages, not for masking broken configs. The `freshness.json` output includes a `"bootstrapped": true` field for pages that were scored in bootstrap mode, and the CLI reports how many pages were bootstrapped.
 
 ## Contributing
 

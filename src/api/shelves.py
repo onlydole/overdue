@@ -1,13 +1,17 @@
 """Shelf CRUD endpoints."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.volumes import calculate_dewey_score
+from src.auth.circulation import is_curator, require_resource_owner
 from src.auth.library_card import verify_library_card
 from src.db.engine import get_session
-from src.db.tables import ShelfRow, VolumeRow
+from src.db.tables import ShelfRow, VolumeRow, volume_bookmarks
+from src.errors.incidents import InsufficientPermissions
 from src.models.shelf import ShelfCreate, ShelfListResponse, ShelfResponse, ShelfUpdate
 
 router = APIRouter()
@@ -27,7 +31,8 @@ async def shelf_to_response(row: ShelfRow, session: AsyncSession) -> ShelfRespon
     if volume_count > 0:
         volumes_result = await session.execute(
             select(VolumeRow).where(
-                VolumeRow.shelf_id == row.id, VolumeRow.archived == False  # noqa: E712
+                VolumeRow.shelf_id == row.id,
+                VolumeRow.archived == False,  # noqa: E712
             )
         )
         volumes = volumes_result.scalars().all()
@@ -49,7 +54,7 @@ async def shelf_to_response(row: ShelfRow, session: AsyncSession) -> ShelfRespon
 async def create_shelf(
     body: ShelfCreate,
     session: AsyncSession = Depends(get_session),
-    payload: dict = Depends(verify_library_card),
+    payload: dict[str, Any] = Depends(verify_library_card),
 ) -> ShelfResponse:
     """Create a new shelf in the library."""
     # Check for duplicate name
@@ -57,7 +62,7 @@ async def create_shelf(
     if existing.scalar_one_or_none():
         raise HTTPException(
             status_code=409,
-            detail="A volume with that title is already shelved in this section.",
+            detail="A shelf with that name already exists.",
         )
 
     shelf = ShelfRow(
@@ -103,7 +108,7 @@ async def update_shelf(
     shelf_id: int,
     body: ShelfUpdate,
     session: AsyncSession = Depends(get_session),
-    payload: dict = Depends(verify_library_card),
+    payload: dict[str, Any] = Depends(verify_library_card),
 ) -> ShelfResponse:
     """Update an existing shelf."""
     shelf = await session.get(ShelfRow, shelf_id)
@@ -113,7 +118,19 @@ async def update_shelf(
             detail="That shelf isn't in our library. Check the catalog and try again.",
         )
 
+    require_resource_owner(
+        payload,
+        shelf.created_by,
+        "Only the shelf's creator or a head librarian may change it.",
+    )
+
     update_data = body.model_dump(exclude_unset=True)
+    if "name" in update_data:
+        existing = await session.execute(
+            select(ShelfRow.id).where(ShelfRow.name == body.name, ShelfRow.id != shelf_id)
+        )
+        if existing.scalar_one_or_none() is not None:
+            raise HTTPException(status_code=409, detail="A shelf with that name already exists.")
     for key, value in update_data.items():
         setattr(shelf, key, value)
 
@@ -126,7 +143,7 @@ async def update_shelf(
 async def delete_shelf(
     shelf_id: int,
     session: AsyncSession = Depends(get_session),
-    payload: dict = Depends(verify_library_card),
+    payload: dict[str, Any] = Depends(verify_library_card),
 ) -> None:
     """Remove a shelf and all its volumes."""
     shelf = await session.get(ShelfRow, shelf_id)
@@ -134,6 +151,41 @@ async def delete_shelf(
         raise HTTPException(
             status_code=404,
             detail="That shelf isn't in our library. Check the catalog and try again.",
+        )
+
+    require_resource_owner(
+        payload,
+        shelf.created_by,
+        "Only the shelf's creator or a head librarian may delete it.",
+    )
+
+    # Deleting a shelf cascades to every volume on it. A shelf's creator must not
+    # be able to destroy volumes authored by OTHER librarians this way -- that is
+    # library-wide curation, which only a head librarian may do.
+    if not is_curator(payload):
+        foreign_volumes = await session.execute(
+            select(func.count())
+            .select_from(VolumeRow)
+            .where(
+                VolumeRow.shelf_id == shelf_id,
+                VolumeRow.author_id != int(payload["sub"]),
+            )
+        )
+        if (foreign_volumes.scalar() or 0) > 0:
+            raise InsufficientPermissions(
+                "This shelf holds volumes by other librarians; only a head librarian may delete it."
+            )
+
+    # Bookmarks live in a plain association table with no ORM cascade; clear
+    # them before the shelf's volumes cascade away, or the rows linger and
+    # attach their tags to whichever future volume reuses the rowid.
+    volume_ids_result = await session.execute(
+        select(VolumeRow.id).where(VolumeRow.shelf_id == shelf_id)
+    )
+    volume_ids = [vid for (vid,) in volume_ids_result]
+    if volume_ids:
+        await session.execute(
+            volume_bookmarks.delete().where(volume_bookmarks.c.volume_id.in_(volume_ids))
         )
 
     await session.delete(shelf)

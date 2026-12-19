@@ -1,7 +1,10 @@
 """Custom exception classes for library incidents."""
 
 
-class LibraryIncident(Exception):
+# noqa rationale: the library metaphor names these "incidents", not "errors" --
+# renaming the base to LibraryIncidentError would break the convention the whole
+# hierarchy (VolumeNotFound, QuietHoursExceeded, ...) is built on.
+class LibraryIncident(Exception):  # noqa: N818
     """Base exception for all library incidents."""
 
     def __init__(self, code: str, detail: str, status_code: int = 500):
@@ -56,12 +59,12 @@ class ExpiredLibraryCard(LibraryIncident):
 
 
 class InsufficientPermissions(LibraryIncident):
-    """TS-005: The librarian lacks the required rank."""
+    """TS-005: The librarian may not perform this action."""
 
-    def __init__(self) -> None:
+    def __init__(self, detail: str | None = None) -> None:
         super().__init__(
             code="TS-005",
-            detail="Only the head librarian has access to the restricted section.",
+            detail=detail or "Only the head librarian has access to the restricted section.",
             status_code=403,
         )
 
