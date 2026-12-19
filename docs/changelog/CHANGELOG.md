@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - **CI:** `astral-sh/setup-uv` 8.2.0 → 9.0.0 in the freshness workflows. v9's only breaking change is `prune-cache` defaulting to `false`; the inputs Overdue uses (`enable-cache`, `cache-dependency-glob`, `python-version`) are unchanged (PR #110).
 
 ### Fixed
+- Documentation freshness workflow privileges are now split across jobs. The `freshness` job scores pull requests with read-only access. A separate `pr-comment` job posts the sticky comment with the formatter from the base commit and validates the reports before rendering them. It skips fork and Dependabot pull requests. Only the `claude-semantic-check` job on `main` receives the Anthropic API key and OIDC permission (PR #140).
 - Volume creation and game awards now commit together, so failed awards roll back the volume. Simultaneous reviews create one review and award pages once.
 - Reject null PATCH values for required fields and duplicate shelf names. Deduplicate bookmarks and validate web shelf selections and shelf name length before saving.
 - Show HTMX form validation errors and return a proper 404 page for missing librarian profiles.
