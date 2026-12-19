@@ -12,12 +12,48 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
 from typing import Any
 
 CRITICAL_FLOOR = 60
+
+
+def load_report(path: Path) -> list[dict[str, Any]]:
+    """Validate the untrusted data before interpolating it into Markdown."""
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 2_000_000:
+        raise ValueError("Invalid report file")
+    pages = json.loads(path.read_text())
+    if not isinstance(pages, list):
+        raise ValueError("Expected a list of pages")
+    for page in pages:
+        if not isinstance(page, dict):
+            raise ValueError("Expected a page object")
+        name = page.get("path")
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"(?:docs/(?:[\w.-]+/)*)?[\w.-]+\.mdx?", name)
+            or ".." in Path(name).parts
+        ):
+            raise ValueError("Invalid page path")
+        if type(page.get("score")) is not int or not 0 <= page["score"] <= 100:
+            raise ValueError("Invalid score")
+        if type(page.get("critical", False)) is not bool:
+            raise ValueError("Invalid critical flag")
+        for key in ("doc_age_days", "source_age_days", "ttl_days"):
+            if key == "ttl_days" and page.get(key) is None:
+                continue
+            if type(page.get(key, 0)) is not int:
+                raise ValueError("Invalid age")
+        missing = page.get("missing_symbols", [])
+        if not isinstance(missing, list) or any(
+            not isinstance(symbol, str) or not re.fullmatch(r"[\w.-]+", symbol)
+            for symbol in missing
+        ):
+            raise ValueError("Invalid symbol")
+    return pages
 
 
 def reason_for(current: dict[str, Any], baseline: dict[str, Any]) -> str:
@@ -157,8 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--baseline", type=Path, required=True)
     args = p.parse_args(argv)
 
-    current = json.loads(args.current.read_text())
-    baseline = json.loads(args.baseline.read_text()) if args.baseline.exists() else []
+    current = load_report(args.current)
+    baseline = load_report(args.baseline)
     sys.stdout.write(render(compute_diff(current, baseline)))
     return 0
 

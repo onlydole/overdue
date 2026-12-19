@@ -140,7 +140,7 @@ docs/           # Guides, API reference, architecture, changelog
 
 ## Documentation Freshness
 
-Every page under `docs/` gets a 0--100 score from three deterministic signals: how old the doc is relative to the source files it describes, whether it's past the `ttl_days` it declared in frontmatter, and whether the backticked symbols it references still exist in those source files. The CI workflow posts a sticky comment with per-page deltas on every PR, routes any 35--64 gray-zone page to Claude for a semantic STILL_ACCURATE / DRIFTED / NEEDS_HUMAN_REVIEW call, and fails the build when the median drops below 75 or any `critical: true` page scores 60 or below. The badge above is regenerated on every push to `main`.
+Every page under `docs/` gets a 0--100 score from three deterministic signals: how old the doc is relative to the source files it describes, whether it's past the `ttl_days` it declared in frontmatter, and whether the backticked symbols it references still exist in those source files. CI posts changes in freshness on eligible pull requests. On `main`, Claude reviews pages scoring 35 through 64. The deterministic check fails when the median drops below 75 or a critical page scores 60 or less. See [CI/CD and Automation](docs/architecture/ci-cd.md) for the workflow permissions and triggers.
 
 Recompute locally:
 
