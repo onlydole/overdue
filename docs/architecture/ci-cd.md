@@ -117,20 +117,15 @@ Bash is allowed without restriction. This is a deliberate trade-off between tool
 
 ### Documentation Freshness (`freshness.yml`)
 
-Scores every doc page on a 0--100 scale on every PR and gates the merge against an SLO.
+The read-only `freshness` job scores documentation on pull requests that touch the paths listed in the workflow, pushes to `main` and manual runs.
 
-**Trigger:** Runs on PRs touching `docs/`, `src/`, the freshness script, the allowlist, or this workflow file. Also runs on `push` to `main` to refresh the baseline artifact.
+1. Score the checked-out revision with full history. The three signals are source age, the page's TTL and symbol drift.
+2. For a pull request, score the exact base commit in a second worktree and upload both JSON reports.
+3. Fail the freshness gate when the median drops below 75 or a critical page scores 60 or less.
 
-**How it works:**
+The separate `pr-comment` job posts the change in mean score, the median and any page-level drops. It runs on same-repository pull requests targeting `main`, except Dependabot. It reads the reports as data and runs the formatter from the base commit. Fork and Dependabot pull requests keep the read-only checks and artifacts.
 
-1. Checks out the PR ref with full history (`fetch-depth: 0`)
-2. Runs `.github/scripts/freshness.py` to score each page from three deterministic signals (git age delta, frontmatter TTL, symbol drift)
-3. Adds a `git worktree` for the PR base ref and scores the baseline so the comment formatter can show per-page deltas
-4. Pages in the 35--64 gray zone are routed to a conditional [Claude Code Action](https://github.com/anthropics/claude-code-action) step that classifies each as `STILL_ACCURATE`, `DRIFTED`, or `NEEDS_HUMAN_REVIEW`
-5. `marocchino/sticky-pull-request-comment@v2` posts (or updates) a single PR comment with the median delta and per-page drops
-6. The SLO gate fails the job when the median drops below 75 or any `critical: true` page scores 60 or below
-
-**Tool permissions for the semantic check:** `Read`, `Glob`, `Grep` only -- the step reads source files and docs and does not write anything.
+On `main`, the optional `claude-semantic-check` job reviews pages scoring 35 through 64. Only that job receives the API key and OIDC permission. Its read-only tools are `Read`, `Glob` and `Grep`. It can run even when the gate fails and does not determine the gate result.
 
 **Required repository configuration:**
 
@@ -139,6 +134,7 @@ Scores every doc page on a 0--100 scale on every PR and gates the merge against 
 | `ANTHROPIC_API_KEY` secret | Authenticates the gray-zone semantic check |
 | `contents: read` permission | Reads the repo |
 | `pull-requests: write` permission | Posts the sticky PR comment |
+| `id-token: write` permission | Authenticates the semantic check on `main` |
 
 **Required status check setup:**
 
@@ -149,7 +145,7 @@ To make merges actually wait on the freshness gate, mark this workflow as a requ
 3. Search for and select **freshness** (the job ID from this workflow)
 4. Save
 
-Authors will still see the comment with the median delta on every PR even without protection rules, but only the required-status-check setup blocks merges on a failing SLO.
+Branch protection determines whether a failing freshness gate blocks the merge.
 
 **Local check:**
 

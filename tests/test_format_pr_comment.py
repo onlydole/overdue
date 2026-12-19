@@ -198,3 +198,33 @@ class TestCLI:
         assert rc == 0
         assert "95 → 80 (-15)" in out
         assert "signature drift on `fooBar`" in out
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("path", "docs/../private.md"),
+        ("path", "docs/unsafe` @someone.md"),
+        ("missing_symbols", ["bad\n@someone"]),
+        ("missing_symbols", "not-a-list"),
+        ("critical", "yes"),
+        ("score", 101),
+        ("score", False),
+        ("doc_age_days", "1"),
+        ("ttl_days", {}),
+    ],
+)
+def test_reject_unsafe_report_data(formatter, tmp_path, field, value):
+    report = tmp_path / "report.json"
+    page = _page("docs/example.md", 60)
+    page[field] = value
+    report.write_text(json.dumps([page]))
+    with pytest.raises(ValueError):
+        formatter.load_report(report)
+
+
+def test_keep_root_and_nested_mdx_pages(formatter, tmp_path):
+    report = tmp_path / "report.json"
+    pages = [_page("TOOLS.md", 92), _page("docs/api/intro.mdx", 60, missing=["api.name"])]
+    report.write_text(json.dumps(pages))
+    assert formatter.load_report(report) == pages
