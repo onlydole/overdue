@@ -66,7 +66,7 @@ mypy src/
 
 `make check` runs the lint, format check, type check, and tests together.
 
-CI runs these as required checks on every PR (see [CI/CD and Automation](docs/architecture/ci-cd.md)), so it's quicker to catch failures locally first. The test suite also runs on Python 3.14, the version the Docker image ships.
+CI runs these as required checks on every PR (see [CI/CD and Automation](docs/architecture/ci-cd.md)), so it's quicker to catch failures locally first. The test suite also runs on Python 3.15, the version the Docker image ships.
 
 ## Generated Assets
 

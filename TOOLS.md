@@ -299,7 +299,7 @@ docker compose down
 
 ### Container Details
 
-- **Base image**: `python:3.14.9-slim`
+- **Base image**: `python:3.15.2-slim`
 - **Dependencies**: installed from the committed `uv.lock` with `uv sync --locked --no-dev`; the compiler toolchain and bundled pip are not part of the final image
 - **User**: `librarian` (non-root)
 - **Data volume**: `overdue-data` mounted at `/app/data/`
@@ -345,6 +345,10 @@ Version ranges live in `pyproject.toml`; exact resolved versions are pinned in `
 Install dev dependencies: `uv sync --locked --extra dev` (or `make venv`)
 
 ## Automation & CI
+
+### Continuous integration
+
+The [checks workflow](.github/workflows/checks.yml) runs on pull requests, pushes to `main` and manual dispatch. The `test`, `lint` and `types` jobs check Python 3.12. The `runtime` job repeats the tests on Python 3.15, and `frontend` audits the locked npm packages and checks generated assets. See [CI/CD and Automation](docs/architecture/ci-cd.md) for the commands and setup.
 
 ### Documentation Freshness (`.github/scripts/freshness.py`)
 

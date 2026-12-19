@@ -62,7 +62,7 @@ uvicorn src.main:app --reload
 | Database | SQLAlchemy async + aiosqlite (SQLite default) |
 | Auth | PyJWT (HS256) with HMAC-safe key derivation |
 | CLI | Typer with subcommands for everything |
-| Deployment | Docker (Python 3.14-slim image), non-root, healthcheck |
+| Deployment | Docker (Python 3.15-slim image), non-root, healthcheck |
 
 ## API Quick Reference
 
@@ -99,6 +99,8 @@ make check                        # Lint, format check, types, and tests
 pytest                            # Run the test suite
 ruff check src/ tests/ scripts/   # Lint
 ruff format src/ tests/ scripts/  # Format
+mypy src/                         # Check types in strict mode
+npm ci --ignore-scripts           # Install locked frontend dependencies
 npm run css:build                 # Rebuild Tailwind CSS
 npm run js:build                  # Re-vendor the pinned HTMX and Alpine.js builds
 python scripts/build_icons.py     # Regenerate pixel art SVGs
@@ -133,6 +135,7 @@ docs/           # Guides, API reference, architecture, changelog
 - [API Endpoints](docs/api/endpoints.md)
 - [Authentication](docs/api/authentication.md)
 - [Architecture](docs/architecture/overview.md)
+- [CI/CD and Automation](docs/architecture/ci-cd.md)
 - [Changelog](CHANGELOG.md)
 
 ## Documentation Freshness

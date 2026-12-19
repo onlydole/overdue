@@ -16,7 +16,7 @@ Overdue is a retro pixel art-themed gamified knowledge library application. User
 - **Auth**: PyJWT (HS256) with HMAC-safe signing key derivation
 - **CLI**: Typer with subcommands for auth, shelves, volumes, bots, seed, stats
 - **Game layer**: XP engine, badge system, streaks, mood/dust decay, AI bots, pixel art avatars and icons
-- **Deployment**: Docker (Python 3.14-slim image) with docker-compose, non-root user, healthcheck
+- **Deployment**: Docker (Python 3.15-slim image) with docker-compose, non-root user, healthcheck
 
 ## Key Conventions
 
@@ -368,7 +368,7 @@ Defined in `src/config/defaults.py`:
 ## Testing
 
 - **Dev environment**: `uv sync --locked --extra dev` (or `make venv`) -- installs from the committed `uv.lock`
-- **Test runner**: `pytest` (CI runs the suite on Python 3.12 and 3.14)
+- **Test runner**: `pytest` (CI runs the suite on Python 3.12 and 3.15)
 - **Linting**: `ruff check src/ tests/ scripts/`
 - **Formatting**: `ruff format src/ tests/ scripts/` (CI enforces `ruff format --check`)
 - **Type checking**: `mypy` (strict mode)
