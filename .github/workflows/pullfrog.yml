@@ -28,7 +28,7 @@ jobs:
           fetch-depth: 1
 
       - name: Run agent
-        uses: pullfrog/pullfrog@db7757e033ccb314214c62e07d5edf1ab7b89fb9 # v0.1.176
+        uses: pullfrog/pullfrog@2f86ccc4bc9f22dbb0403dd2e372e918d867e6bd # v0.1.191
         with:
           prompt: ${{ inputs.prompt }}
           model: openai-compatible/byok
