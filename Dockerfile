@@ -1,5 +1,5 @@
-FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
-FROM python:3.15.2-slim AS base
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+FROM python:3.15.3-slim AS base
 
 # Prevent stale .pyc bytecode and ensure real-time log output
 ENV PYTHONDONTWRITEBYTECODE=1 \
